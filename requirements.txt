@@ -1,19 +1,39 @@
-fastapi>=0.115.0
+
+# FastAPI Framework
+fastapi>=0.115.0,<1.0.0
 uvicorn[standard]>=0.32.0
-sqlalchemy[asyncio]>=2.0.36
+
+# Database & ORM
+sqlalchemy[asyncio]>=2.0.36,<3.0.0
 asyncpg>=0.30.0
 aiosqlite>=0.20.0
 alembic>=1.14.0
-pydantic[email]>=2.10.0
+
+# Validation & Configuration
+pydantic[email]>=2.10.0,<3.0.0
 pydantic-settings>=2.6.0
+python-dotenv>=1.0.1
+
+# Authentication & Security
 python-jose[cryptography]>=3.3.0
 passlib[bcrypt]>=1.7.4
+bcrypt<4.1.0
 python-multipart>=0.0.12
-httpx>=0.28.0
-python-dotenv>=1.0.1
+
+# Content Processing & Sanitization
 markdown>=3.7
 bleach>=6.2.0
-slowapi>=0.1.9
+
+# File & Media Management
 aiofiles>=24.1.0
 Pillow>=11.0.0
-bcrypt<4.1.0
+
+# Rate Limiting
+slowapi>=0.1.9
+
+# HTTP Client
+httpx>=0.28.0
+
+# Testing
+pytest>=8.3.0
+pytest-asyncio>=1.0.0

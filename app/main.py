@@ -1,46 +1,61 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
-from app.api import auth, contact, posts, profile, projects, resume
-from app.api.contact import limiter
+from app.api.v1.endpoints.contact import limiter
+from app.api.v1.router import api_router
 from app.core.config import get_settings
-from app.core.database import Base, engine
+from app.core.database import engine
 
 settings = get_settings()
+
+# Upload directory
 upload_path = Path(settings.UPLOAD_DIR)
 upload_path.mkdir(parents=True, exist_ok=True)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Create tables on startup (dev convenience; use Alembic in prod)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    # Keep as a safeguard in case the folder is deleted while running
+    """
+    Application lifecycle management.
+
+    Database schema changes must be handled through Alembic.
+    """
     upload_path.mkdir(parents=True, exist_ok=True)
+
     yield
+
     await engine.dispose()
 
 
 app = FastAPI(
     title=settings.APP_NAME,
     version="1.0.0",
+    description="REST API and CMS backend for Virsing Vasava's portfolio.",
     lifespan=lifespan,
     docs_url="/api/docs" if settings.DEBUG else None,
     redoc_url="/api/redoc" if settings.DEBUG else None,
+    openapi_url="/api/openapi.json" if settings.DEBUG else None,
 )
 
+# Rate limiting
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_exception_handler(
+    RateLimitExceeded,
+    _rate_limit_exceeded_handler,
+)
+
 app.add_middleware(SlowAPIMiddleware)
 
+# CORS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
@@ -49,18 +64,50 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Mount uploads
-app.mount("/uploads", StaticFiles(directory=str(upload_path)), name="uploads")
+# Static media files
+app.mount(
+    "/uploads",
+    StaticFiles(directory=str(upload_path)),
+    name="uploads",
+)
 
-# Routers under /api
-app.include_router(auth.router, prefix="/api")
-app.include_router(profile.router, prefix="/api")
-app.include_router(projects.router, prefix="/api")
-app.include_router(resume.router, prefix="/api")
-app.include_router(posts.router, prefix="/api")
-app.include_router(contact.router, prefix="/api")
+# API routes
+app.include_router(api_router, prefix="/api")
 
 
-@app.get("/api/health")
-async def health():
-    return {"status": "ok", "app": settings.APP_NAME}
+@app.get(
+    "/api/health",
+    tags=["Health"],
+    summary="Application health check",
+)
+async def health_check():
+    return {
+        "status": "ok",
+        "app": settings.APP_NAME,
+    }
+
+
+@app.get(
+    "/api/health/ready",
+    tags=["Health"],
+    summary="Application readiness check",
+)
+async def readiness_check():
+    try:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+
+        return {
+            "status": "ready",
+            "app": settings.APP_NAME,
+            "database": "connected",
+        }
+
+    except SQLAlchemyError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "status": "not_ready",
+                "database": "unavailable",
+            },
+        )
